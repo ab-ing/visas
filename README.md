@@ -10,7 +10,7 @@ Page : https://ab-ing.github.io/visas/ (connexion avec un compte du bureau)
 |---|---|
 | Données en dur dans le fichier (1,5 Mo) | Données dans la base, importées depuis le fichier d'Hubert (« Importer une version… ») |
 | Coches et commentaires dans le navigateur, puis « Enregistrer la page » et remplacer le fichier | Coches et commentaires enregistrés dans la base dès la saisie, visibles en direct par tous |
-| Dernier qui enregistre le fichier écrase les autres | Une ligne par plan et indice : chacun modifie ses plans sans écraser ceux des autres |
+| Dernier qui enregistre le fichier écrase les autres | Une ligne par plan et indice, fusionnée champ par champ : deux personnes sur le même plan (l'une commente, l'autre change le responsable) ne s'écrasent pas |
 | Aucune trace de qui a coché quoi | Journal de chaque saisie (auteur, heure) dans `visas_suivi_journal` |
 | Liens PDF vers le OneDrive local (`file:///C:/Users/…`) | PDF déposés dans la base (liens valables partout), sinon lien de la pièce jointe Kairnial |
 
@@ -21,7 +21,9 @@ L'affichage et la logique d'Hubert (onglets, filtres, exports Excel, dictée) so
 - `index.html`, `hubert.js` : produits par `outils/convertir.py` à partir du fichier d'Hubert. Ne pas les modifier à la main.
 - `app.js` : connexion, lecture et écriture dans la base, temps réel, import, PDF.
 - `config.js` : adresse de la base et clé publique (faite pour être dans la page).
-- `supabase/schema.sql` : tables, droits, seau des PDF. Se rejoue sans risque dans le SQL Editor.
+- `supabase/schema.sql` : tables, droits, seau des PDF, fonction de saisie. Se rejoue sans risque dans le SQL Editor.
+  **À rejouer avant de publier une nouvelle version de `app.js`** : tant que `visas_suivi_maj` manque, la page
+  revient à l'ancien enregistrement (état complet) et l'écrasement entre collègues reste possible.
 - `outils/convertir.py`, `outils/gabarit.html` : conversion du fichier d'Hubert.
 
 ## Mettre à jour
@@ -31,6 +33,21 @@ L'affichage et la logique d'Hubert (onglets, filtres, exports Excel, dictée) so
 - **Nouvelle version de la logique d'Hubert** (nouvel onglet, nouveau filtre) :
   `python3 outils/convertir.py FGH_Recap_visas_Karnial_AAMMJJ.html`, vérifier, pousser.
 - **PDF de réponse** : page « Tous les commentaires », « Déposer des PDF de visa… », sélectionner les PDF `_reponse`.
+- **Backup** : bouton « Backup des tables » dans la barre du haut. Télécharge un fichier
+  `visas_backup_AAAAMMJJ_HHMM.json` avec toutes les lignes de toutes les tables de l'outil (tous projets :
+  projets, relevés, suivi, journal, liens Kairnial) et la liste des PDF déposés (noms et tailles, pas les
+  PDF eux-mêmes). À ranger sur le serveur du bureau.
+
+## Fonctionnement du suivi partagé
+
+- Une saisie n'envoie que les champs modifiés (fonction `visas_suivi_maj` dans la base), appliqués sur la
+  version de la base. Les trois champs de la coche (fait, non traité, en cours) vont toujours ensemble.
+- L'ordre des saisies est celui de l'horloge du serveur (`maj_le`), pas celle des postes.
+- Après une coupure du temps réel (veille du PC, réseau, onglet laissé en arrière-plan), la page relit les
+  lignes modifiées entre-temps.
+- « Ouvrir le PDF » sur une copie déposée : le lien pointe vers la page (`?pdf=…`), qui demande un lien
+  signé au moment du clic. Ces liens ne périment plus et peuvent être copiés ou envoyés à un collègue
+  (il lui faut un compte).
 
 ## Comptes
 

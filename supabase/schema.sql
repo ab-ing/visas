@@ -76,6 +76,37 @@ create trigger visas_suivi_signe before insert or update on public.visas_suivi
 drop trigger if exists visas_suivi_trace on public.visas_suivi;
 create trigger visas_suivi_trace after insert or update on public.visas_suivi
   for each row execute function public.visas_suivi_trace();
+create index if not exists visas_suivi_maj_le on public.visas_suivi (projet, maj_le);
+
+-- Saisie fusionnée champ par champ : la page n'envoie que ce que l'utilisateur a
+-- changé (« patch » : champs posés, « efface » : champs retirés), appliqué sur la
+-- version de la base. Deux personnes qui modifient des champs différents du même
+-- plan ne s'écrasent plus. p_lignes = [{ "cle": "…", "patch": {…}, "efface": ["…"] }, …]
+-- Renvoie les lignes à jour (avec maj_le, heure du serveur, qui fait foi).
+-- security invoker : les droits RLS de visas_suivi s'appliquent.
+create or replace function public.visas_suivi_maj(p_projet text, p_lignes jsonb)
+returns setof public.visas_suivi
+language plpgsql security invoker set search_path = '' as $$
+declare
+  l jsonb;
+begin
+  if jsonb_typeof(p_lignes) <> 'array' or jsonb_array_length(p_lignes) > 500 then
+    raise exception 'p_lignes : tableau de 500 lignes au plus attendu';
+  end if;
+  for l in select value from jsonb_array_elements(p_lignes) loop
+    return query
+      insert into public.visas_suivi as s (projet, cle, etat)
+      values (p_projet, l ->> 'cle',
+              case when jsonb_typeof(l -> 'patch') = 'object' then l -> 'patch' else '{}'::jsonb end)
+      on conflict (projet, cle) do update
+        set etat = (s.etat - array(select jsonb_array_elements_text(
+                      case when jsonb_typeof(l -> 'efface') = 'array' then l -> 'efface' else '[]'::jsonb end)))
+                   || excluded.etat
+      returning s.*;
+  end loop;
+end $$;
+revoke all on function public.visas_suivi_maj(text, jsonb) from public, anon;
+grant execute on function public.visas_suivi_maj(text, jsonb) to authenticated;
 
 -- Liens vers les PDF de réponse chez Kairnial (même logique que la table
 -- visas_pj de l'outil /fgh/vis/ de str-bim-tools) : une ligne par pièce jointe
