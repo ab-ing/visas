@@ -190,6 +190,9 @@ create policy "visas-pdf : remplacement" on storage.objects for update to authen
 
 insert into public.visas_projets (id, nom) values ('fgh', 'Fairmont Grand Hôtel Genève')
 on conflict (id) do nothing;
+-- Projet d'essai : utilisé par les tests automatiques (tests/reel.test.mjs), données fictives
+insert into public.visas_projets (id, nom) values ('essai', 'Projet d''essai (tests automatiques)')
+on conflict (id) do nothing;
 
 -- Veille : évite la mise en pause automatique du projet gratuit après
 -- 7 jours d'inactivité. Appelée tous les 5 jours par la tâche GitHub

@@ -65,3 +65,26 @@ Le projet est sur l'offre gratuite de Supabase, mise en pause après 7 jours san
 « Veille Supabase » (`.github/workflows/veille-supabase.yml`) appelle tous les 5 jours la fonction
 `visas_veille()`, qui ne lit ni n'écrit aucune donnée. Le dépôt étant public, GitHub suspend les tâches
 planifiées après 60 jours sans activité dans le dépôt : la réactiver alors dans l'onglet Actions.
+
+## Tests
+
+Les tests tournent sur GitHub (onglet Actions, « Tests ») à chaque envoi, en trois parties :
+
+| Partie | Ce qui est vérifié | Base |
+|---|---|---|
+| Logique et page | fusion des saisies, horloge serveur, temps réel, rattrapage, lien PDF signé au clic, `?pdf=`, backup, aucune erreur JS | simulée, données fictives |
+| Schéma SQL | `schema.sql` rejoué deux fois, fusion `visas_suivi_maj`, signature, journal, droits `anon` | PostgreSQL 17 vierge |
+| Vraie base | deux navigateurs connectés : saisies simultanées sur le même plan, temps réel, rattrapage après coupure, PDF signé, backup | `ab-ing-outils`, projet `essai` uniquement |
+
+La partie « vraie base » n'écrit que dans le projet `essai` (relevé et PDF fictifs, plans `ESSAI-…`) et
+ne touche jamais `fgh`. Chaque passage ajoute une dizaine de lignes au journal du projet `essai`.
+
+Secrets à créer une fois (GitHub, dépôt > Settings > Secrets and variables > Actions) :
+
+- `VISAS_TEST_MAIL_A`, `VISAS_TEST_MDP_A` : un compte de test créé dans Supabase comme les autres
+  (sans la métadonnée `mdp_a_changer`). `VISAS_TEST_MAIL_B`, `VISAS_TEST_MDP_B` : second compte, facultatif.
+- `SUPABASE_DB_URL` : pour le workflow « Appliquer le schéma Supabase » (lancement manuel, taper
+  APPLIQUER). Chaîne « Session pooler » de Supabase > Connect, avec le mot de passe de la base.
+
+En local : `npm ci`, `npx playwright install chromium`, puis `npm test` ; `npm run test:sql` avec les
+variables `PGHOST`, `PGUSER`… d'un PostgreSQL de test ; `npm run test:reel` avec les variables ci-dessus.
