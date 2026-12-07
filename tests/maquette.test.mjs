@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { serveur, lit, lanceChromium, DONNEES_FICTIVES, PDF_ESSAI } from './outils/communs.mjs';
 
-let srv, nav, ctx, page;
+let srv, nav, ctx, page, fichierBackup;
 const erreurs = [];
 const attend = (p, fn, arg, ms = 5000) => p.waitForFunction(fn, arg, { timeout: ms });
 
@@ -88,12 +88,72 @@ test('lien ?pdf= ouvert directement : redirection vers le lien signé', async ()
 test('Backup des tables : fichier JSON complet', async () => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#b-backup')]);
   assert.match(dl.suggestedFilename(), /^visas_backup_\d{8}_\d{4}\.json$/);
-  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  fichierBackup = await dl.path();
+  const j = JSON.parse(fs.readFileSync(fichierBackup, 'utf8'));
   assert.deepEqual(Object.keys(j.tables).sort(), ['visas_pdf_liens', 'visas_projets', 'visas_releves', 'visas_suivi', 'visas_suivi_journal']);
   assert.equal(j.tables.visas_releves.length, 1);
   assert.equal(j.tables.visas_suivi_journal.length, 2);
   assert.deepEqual(j.pdf.map(p => p.nom), [PDF_ESSAI]);
   await attend(page, () => /Backup téléchargé/.test(document.querySelector('#toast').textContent));
+});
+
+test('Lire un backup : lien dans la barre, nouvel onglet', async () => {
+  const a = page.locator('#barre a', { hasText: 'Lire un backup' });
+  assert.equal(await a.getAttribute('href'), '?p=essai&backup');
+  assert.equal(await a.getAttribute('target'), '_blank');
+});
+
+test('Lire un backup : fichier refusé s\'il n\'est pas un backup Visas', async () => {
+  const p = await ctx.newPage();
+  await p.goto(srv.url + '?p=essai&backup');
+  await p.waitForSelector('#lire-backup:not([hidden])');
+  const [choix] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-choix-backup')]);
+  await choix.setFiles({ name: 'autre.json', mimeType: 'application/json', buffer: Buffer.from('{"bonjour":1}') });
+  await p.waitForFunction(() => /Lecture impossible : ce fichier n'est pas un backup/.test(document.querySelector('#ecran-msg').textContent));
+  assert.ok(await p.isHidden('#outil'));
+  await p.close();
+});
+
+test('Lire un backup : l\'outil affiche le backup, en lecture seule', async () => {
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(srv.url + '?p=essai&backup');
+  await p.waitForSelector('#lire-backup:not([hidden])');
+  assert.equal(await p.getAttribute('#b-direct', 'href'), '?p=essai');
+  const jb = JSON.parse(fs.readFileSync(fichierBackup, 'utf8'));
+  jb.tables.visas_suivi.push({ projet: 'essai', cle: 'ESSAI-ANC-01', etat: { x: 1, n: 'ancienne note' }, maj_le: '2026-01-01T00:00:00+00:00', maj_par: 'test@exemple.ch' });
+  fs.writeFileSync(fichierBackup, JSON.stringify(jb));
+  const [choix] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-choix-backup')]);
+  await choix.setFiles(fichierBackup);
+  await p.waitForSelector('#outil:not([hidden])');
+  assert.match(await p.textContent('#barre'), /Lecture seule : backup du/);
+  assert.doesNotMatch(await p.textContent('#barre'), /Importer une version|Backup des tables/);
+  // le suivi est celui du fichier, pas celui de la base (simulée) du moment
+  const avant = await p.evaluate(() => JSON.stringify(window.VISAS_API.suivi['ESSAI-100-01']));
+  const j = JSON.parse(fs.readFileSync(fichierBackup, 'utf8'));
+  const { v, ...affiche } = JSON.parse(avant);   // v : ajouté par la mise à jour des coches au démarrage d'Hubert
+  assert.deepEqual(affiche, j.tables.visas_suivi.findLast(r => r.cle === 'ESSAI-100-01').etat);   // la base simulée garde les anciennes lignes
+  // ancienne coche (sans v) : l'état remis après une saisie refusée est celui affiché
+  const ancien = await p.evaluate(() => JSON.stringify(window.VISAS_API.suivi['ESSAI-ANC-01']));
+  await p.evaluate(() => { window.VISAS_API.suivi['ESSAI-ANC-01'] = { n: 'x' }; window.VISAS_API.enregistre('ESSAI-ANC-01'); });
+  assert.equal(await p.evaluate(() => JSON.stringify(window.VISAS_API.suivi['ESSAI-ANC-01'])), ancien);
+  assert.match(ancien, /"v":2/);
+  // une saisie est annulée, rien ne part vers la base, pas de temps réel
+  await p.evaluate(() => {
+    const S = window.VISAS_API.suivi;
+    S['ESSAI-100-01'] = Object.assign({}, S['ESSAI-100-01'], { n: 'ne doit pas partir' });
+    window.VISAS_API.enregistre('ESSAI-100-01');
+    dispatchEvent(new Event('online'));
+  });
+  await p.waitForTimeout(800);
+  assert.equal(await p.evaluate(() => JSON.stringify(window.VISAS_API.suivi['ESSAI-100-01'])), avant);
+  assert.match(await p.textContent('#toast'), /Lecture d'un backup : rien n'est enregistré/);
+  const log = await p.evaluate(() => MOCK.log);
+  assert.ok(!log.some(l => l.startsWith('RPC') || l.includes('upsert') || l.includes('insert')), 'aucune écriture : ' + log.join(' | '));
+  assert.ok(!log.some(l => l.startsWith('visas_suivi.select')), 'aucune lecture du suivi en direct');
+  assert.equal(await p.evaluate(() => MOCK.rt.length), 0, 'pas d\'abonnement temps réel');
+  assert.deepEqual(errs, []);
+  await p.close();
 });
 
 test('aucune erreur JavaScript', () => assert.deepEqual(erreurs, []));

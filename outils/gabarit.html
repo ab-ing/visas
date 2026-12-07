@@ -25,6 +25,9 @@
 .ecran .err{color:var(--rej);font-size:13px;min-height:1.2em}
 .prog{height:6px;border:1px solid var(--line);background:var(--paper)}
 .prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.ecran a.btn{text-decoration:none;display:inline-block}
+.barre .lecture{color:var(--ink);font-weight:600}
+.barre a.btn{text-decoration:none}
 </style>
 </head>
 <body>
@@ -45,6 +48,11 @@
     <button class="btn ghost" type="button" id="n-annule">Annuler</button>
     <span class="err" id="n-err" role="alert"></span>
   </form>
+  <div id="lire-backup" hidden>
+    <p>Choisis un fichier de backup (<span class="mono">visas_backup_….json</span>, bouton « Backup des tables »). L'outil l'affiche tel qu'il était au moment du backup, en lecture seule : rien n'est modifié dans la base.</p>
+    <p style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="b-choix-backup">Choisir le fichier…</button>
+      <a class="btn ghost" id="b-direct" href="?">Revenir aux données en direct</a></p>
+  </div>
   <div id="premier-import" hidden>
     <p>Aucune donnée pour ce projet. Importe le dernier fichier « Recap visas » (HTML) : ses plans, visas, commentaires et coches deviennent la base commune.</p>
     <p style="margin-top:12px"><button class="btn" type="button" data-import>Importer une version…</button></p>
@@ -57,6 +65,7 @@
 </div>
 <input type="file" id="f-import" accept=".html,.htm,text/html" hidden>
 <input type="file" id="f-pdf" accept="application/pdf,.pdf" multiple hidden>
+<input type="file" id="f-backup" accept=".json,application/json" hidden>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>

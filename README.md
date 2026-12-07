@@ -37,6 +37,11 @@ L'affichage et la logique d'Hubert (onglets, filtres, exports Excel, dictée) so
   `visas_backup_AAAAMMJJ_HHMM.json` avec toutes les lignes de toutes les tables de l'outil (tous projets :
   projets, relevés, suivi, journal, liens Kairnial) et la liste des PDF déposés (noms et tailles, pas les
   PDF eux-mêmes). À ranger sur le serveur du bureau.
+- **Lire un backup** : bouton « Lire un backup » dans la barre du haut (nouvel onglet), choisir un fichier
+  `visas_backup_….json`. L'outil s'affiche tel qu'il était au moment du backup pour le projet de la page
+  (dernier relevé importé, suivi, liens Kairnial) : onglets, filtres et exports Excel fonctionnent, mais
+  rien n'est enregistré (une saisie est annulée aussitôt) et le temps réel est coupé. Pour un autre projet
+  du fichier : `?p=<projet>&backup`. Pas de restauration dans la base depuis ce mode.
 
 ## Fonctionnement du suivi partagé
 
@@ -72,7 +77,7 @@ Les tests tournent sur GitHub (onglet Actions, « Tests ») à chaque envoi, en 
 
 | Partie | Ce qui est vérifié | Base |
 |---|---|---|
-| Logique et page | fusion des saisies, horloge serveur, temps réel, rattrapage, lien PDF signé au clic, `?pdf=`, backup, aucune erreur JS | simulée, données fictives |
+| Logique et page | fusion des saisies, horloge serveur, temps réel, rattrapage, lien PDF signé au clic, `?pdf=`, backup, lecture d'un backup en lecture seule, aucune erreur JS | simulée, données fictives |
 | Schéma SQL | `schema.sql` rejoué deux fois, fusion `visas_suivi_maj`, signature, journal, droits `anon` | PostgreSQL 17 vierge |
 | Vraie base | deux navigateurs connectés : saisies simultanées sur le même plan, temps réel, rattrapage après coupure, PDF signé, backup | `ab-ing-outils`, projet `essai` uniquement |
 

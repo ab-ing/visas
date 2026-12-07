@@ -10,17 +10,18 @@
   const PARAMS = new URLSearchParams(location.search);
   const PROJET = (PARAMS.get('p') || C.projet || 'fgh').toLowerCase();
   const PDF_DEMANDE = PARAMS.get('pdf');
+  const LECTURE = PARAMS.has('backup');   // lecture d'un fichier de backup, sans écriture
   const SEAU = 'visas-pdf';
   const DONNEES = ['DOCS', 'HIST', 'HMETA', 'LAST', 'NAMES', 'NCAB', 'PDFC', 'HCAT', 'PDFF', 'BY'];
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let moi = '', releve = null, lance = false, enLigne = 0;
+  let moi = '', releve = null, lance = false, enLigne = 0, lu = null;
 
   // ------------------------------------------------------------------ écran d'accueil
   function ecran(msg, quoi) {
     $('#outil').hidden = true; $('#ecran').hidden = false;
     $('#ecran-msg').textContent = msg || '';
-    ['connexion', 'nouveau-mdp', 'premier-import'].forEach(id => { $('#' + id).hidden = id !== quoi; });
+    ['connexion', 'nouveau-mdp', 'premier-import', 'lire-backup'].forEach(id => { $('#' + id).hidden = id !== quoi; });
   }
   function progres(x) { const p = $('#prog'); p.hidden = x == null; if (x != null) p.firstElementChild.style.width = Math.round(x * 100) + '%'; }
   function toast(m, ms) {
@@ -66,6 +67,7 @@
     moi = session.user.email || '';
     if (session.user.user_metadata && session.user.user_metadata.mdp_a_changer) { ecran('Choisis ton mot de passe personnel.', 'nouveau-mdp'); return; }
     if (PDF_DEMANDE) { ouvrePdfDemande(); return; }
+    if (LECTURE) { $('#b-direct').href = '?p=' + encodeURIComponent(PROJET); ecran('Lire un backup du projet « ' + PROJET + ' ».', 'lire-backup'); return; }
     ecran('Chargement des données…'); progres(0.1);
     try {
       const { data, error } = await sb.from('visas_releves').select('id, importe_le, importe_par, source, meta, donnees')
@@ -159,6 +161,7 @@
     catch (err) { ecran('PDF introuvable dans l\'outil : ' + PDF_DEMANDE + '. Il a peut-être été renommé ; redépose-le depuis la page Tous les commentaires.'); }
   }
   function ajoutePdf(apres) {
+    if (LECTURE) { toast('Lecture d\'un backup : rien ne peut être déposé ici. Reviens aux données en direct.', 4000); return; }
     const f = $('#f-pdf');
     f.onchange = async () => {
       const l = [...f.files].filter(x => /\.pdf$/i.test(x.name)); f.value = '';
@@ -270,6 +273,7 @@
   const attente = new Set();
   let minuterie = null, enVol = 0, erreurs = 0, rpc = true;
   function enregistre(cle) {
+    if (LECTURE) { refuseLecture(cle); return; }
     attente.add(cle);
     clearTimeout(minuterie); minuterie = setTimeout(envoie, 400);
     barre();
@@ -324,7 +328,7 @@
   // Rattrapage : après une coupure du temps réel (veille du PC, Wi-Fi, onglet en
   // arrière-plan), on relit les lignes modifiées depuis la dernière connue.
   async function rattrape() {
-    if (!lance || rattrape.enCours) return;
+    if (!lance || LECTURE || rattrape.enCours) return;
     rattrape.enCours = true;
     try {
       const depuis = MAX_T ? new Date(Math.floor(MAX_T / 1000)).toISOString() : null;
@@ -413,15 +417,69 @@
     } finally { backup.enCours = false; }
   }
 
+  // ------------------------------------------------------------------ lecture d'un backup
+  // Page ouverte avec ?backup : on choisit un fichier de backup et l'outil l'affiche,
+  // pour le projet de la page, tel qu'il était (dernier relevé importé et suivi à la
+  // date du backup). Aucune écriture : une saisie est annulée aussitôt.
+  let FIGE = {};
+  function refuseLecture(cle) {
+    if (FIGE[cle]) API.suivi[cle] = copie(FIGE[cle]); else delete API.suivi[cle];
+    toast('Lecture d\'un backup : rien n\'est enregistré. Pour modifier, reviens aux données en direct.', 4000);
+    setTimeout(() => { if (API.redessine) API.redessine(); }, 50);
+  }
+  function lisBackup(j, fichier) {
+    if (!j || j.outil !== 'visas' || !j.tables || !Array.isArray(j.tables.visas_releves) || !Array.isArray(j.tables.visas_suivi))
+      throw new Error('ce fichier n\'est pas un backup de l\'outil Visas');
+    const rel = j.tables.visas_releves.filter(r => r.projet === PROJET && r.donnees)
+      .sort((a, b) => String(b.importe_le).localeCompare(String(a.importe_le)))[0];
+    if (!rel) {
+      const autres = [...new Set(j.tables.visas_releves.map(r => r.projet))];
+      throw new Error('aucun relevé du projet « ' + PROJET + ' » dans ce backup' + (autres.length ? ' (projets présents : ' + autres.join(', ') + ' ; ouvre la page avec ?p=…&backup)' : ''));
+    }
+    const manque = DONNEES.filter(n => rel.donnees[n] === undefined);
+    if (manque.length) throw new Error('relevé incomplet dans le backup (manque ' + manque.join(', ') + ')');
+    return { rel, suivi: j.tables.visas_suivi.filter(r => r.projet === PROJET && r.cle && r.etat),
+      liens: (j.tables.visas_pdf_liens || []).filter(x => x.projet === PROJET), cree_le: j.cree_le, cree_par: j.cree_par || '', fichier };
+  }
+  $('#b-choix-backup').addEventListener('click', () => $('#f-backup').click());
+  $('#f-backup').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      $('#ecran-msg').textContent = 'Lecture de ' + f.name + '…';
+      let j; try { j = JSON.parse(await f.text()); } catch (x) { throw new Error('fichier illisible (JSON attendu)'); }
+      lu = lisBackup(j, f.name);
+      releve = lu.rel;
+      FIGE = {};
+      lu.suivi.forEach(r => { API.suivi[r.cle] = copie(r.etat); });
+      LIENS = {}; lu.liens.forEach(x => { (LIENS[x.code] = LIENS[x.code] || []).push(x); });
+      await chargePdf();
+      ouvre();
+      // instantané pris après le démarrage d'Hubert (qui met à jour les anciennes coches) :
+      // c'est l'état affiché, celui qu'on remet quand une saisie est refusée
+      Object.keys(API.suivi).forEach(k => { FIGE[k] = copie(API.suivi[k]); });
+      if (releve.meta && releve.meta.titre) document.title = 'Backup — ' + releve.meta.titre;
+    } catch (err) {
+      $('#ecran-msg').textContent = 'Lecture impossible : ' + (err.message || err) + '.';
+    }
+  });
+
   // ------------------------------------------------------------------ barre du haut
   const dateCH = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('fr-CH') + ' à ' + d.toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' }); };
   function barre() {
     const b = $('#barre'); if (!b) return;
+    if (LECTURE) {
+      b.innerHTML = `<span class="lecture">Lecture seule : backup du ${esc(dateCH(lu.cree_le))}${lu.cree_par ? ' fait par ' + esc(nomCourt(lu.cree_par)) : ''}</span>
+        <span>Données importées le ${esc(dateCH(releve.importe_le))} par ${esc(nomCourt(releve.importe_par))}${releve.source ? ` (<span class="mono">${esc(releve.source)}</span>)` : ''} · suivi tel qu'au moment du backup</span>
+        <span class="act"><span class="mono">${esc(lu.fichier)}</span>
+          <a class="btn" href="?p=${encodeURIComponent(PROJET)}">Revenir aux données en direct</a></span>`;
+      return;
+    }
     const autres = Math.max(0, enLigne - 1);
     b.innerHTML = `<span class="${connecte ? 'enligne' : 'enligne hors'}"><i></i>${connecte ? 'Suivi partagé en direct' : 'Connexion temps réel perdue : reconnexion en cours'}${autres ? ` · <b>${autres}</b> autre${autres > 1 ? 's' : ''} personne${autres > 1 ? 's' : ''} sur la page` : ''}${enCours() ? ' · enregistrement…' : erreurs ? ' · <b>saisie non enregistrée</b>' : ''}</span>
       <span>Données importées le ${esc(dateCH(releve.importe_le))} par ${esc(nomCourt(releve.importe_par))}${releve.source ? ` (<span class="mono">${esc(releve.source)}</span>)` : ''}</span>
       <span class="act"><span>${esc(moi)}</span>
         <button class="btn ghost" type="button" data-import title="Importe un nouveau fichier « Recap visas » d'Hubert : ses données remplacent les actuelles, le suivi de chacun est gardé">Importer une version…</button>
+        <a class="btn ghost" href="?p=${encodeURIComponent(PROJET)}&amp;backup" target="_blank" rel="noopener" title="Ouvre un fichier de backup dans un nouvel onglet, en lecture seule : l'outil tel qu'il était au moment du backup">Lire un backup</a>
         <button class="btn ghost" type="button" id="b-backup" title="Télécharge une sauvegarde (JSON) de toutes les tables de l'outil : relevés, suivi, journal, liens Kairnial, liste des PDF déposés">Backup des tables</button>
         <button class="btn ghost" type="button" id="b-mdp">Mot de passe</button>
         <button class="btn ghost" type="button" id="b-sortie">Déconnexion</button></span>`;
@@ -445,7 +503,7 @@
     if (lance) { location.reload(); return; }   // nouveau relevé : la logique d'Hubert repart de zéro
     lance = true;
     lanceOutil(D, API);
-    ecoute();
+    if (!LECTURE) ecoute();
   }
 
   // ------------------------------------------------------------------ import d'une version
