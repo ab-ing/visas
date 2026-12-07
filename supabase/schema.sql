@@ -159,3 +159,14 @@ create policy "visas-pdf : remplacement" on storage.objects for update to authen
 
 insert into public.visas_projets (id, nom) values ('fgh', 'Fairmont Grand Hôtel Genève')
 on conflict (id) do nothing;
+
+-- Veille : évite la mise en pause automatique du projet gratuit après
+-- 7 jours d'inactivité. Appelée tous les 5 jours par la tâche GitHub
+-- .github/workflows/veille-supabase.yml avec la clé publique. Elle ne lit
+-- ni n'écrit aucune donnée : elle renvoie seulement l'heure du serveur.
+create or replace function public.visas_veille()
+returns timestamptz language sql stable security invoker set search_path = '' as $$
+  select now()
+$$;
+revoke all on function public.visas_veille() from public;
+grant execute on function public.visas_veille() to anon, authenticated;

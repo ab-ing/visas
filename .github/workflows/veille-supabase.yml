@@ -1,0 +1,43 @@
+# Veille Supabase : appelle la base « ab-ing-outils » tous les 5 jours pour
+# éviter la mise en pause automatique de l'offre gratuite (7 jours sans
+# activité). Appelle la fonction public.visas_veille() (supabase/schema.sql),
+# qui ne lit ni n'écrit aucune donnée. Adresse et clé publique lues dans
+# config.js. La tâche échoue (et GitHub prévient) si la base ne répond pas.
+#
+# Attention : dépôt public, GitHub suspend les tâches planifiées après
+# 60 jours sans activité dans le dépôt. La réactiver alors dans Actions.
+name: Veille Supabase
+
+on:
+  schedule:
+    - cron: '17 5 */5 * *'   # 05:17 UTC les 1, 6, 11, 16, 21, 26 et 31 du mois
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: config.js
+          sparse-checkout-cone-mode: false
+
+      - name: Appeler visas_veille()
+        run: |
+          url=$(sed -n "s/^ *url: *'\([^']*\)'.*/\1/p" config.js)
+          cle=$(sed -n "s/^ *cle: *'\([^']*\)'.*/\1/p" config.js)
+          if [ -z "$url" ] || [ -z "$cle" ]; then
+            echo "::error::Adresse ou clé introuvable dans config.js"; exit 1
+          fi
+          for essai in 1 2 3; do
+            if reponse=$(curl -fsS --max-time 60 -X POST "$url/rest/v1/rpc/visas_veille" \
+                  -H "apikey: $cle" -H "Content-Type: application/json" -d '{}'); then
+              echo "Base active, heure du serveur : $reponse"; exit 0
+            fi
+            echo "Essai $essai sans réponse, nouvel essai dans 60 s"; sleep 60
+          done
+          echo "::error::La base ab-ing-outils ne répond pas (en pause ?)"; exit 1

@@ -43,3 +43,8 @@ avec le bouton « Mot de passe » de la page.
 
 Projet Supabase `ab-ing-outils` (organisation ab-ing, région Zurich), partagé avec les autres outils du bureau :
 toutes les tables de cet outil commencent par `visas_`.
+
+Le projet est sur l'offre gratuite de Supabase, mise en pause après 7 jours sans activité. La tâche GitHub
+« Veille Supabase » (`.github/workflows/veille-supabase.yml`) appelle tous les 5 jours la fonction
+`visas_veille()`, qui ne lit ni n'écrit aucune donnée. Le dépôt étant public, GitHub suspend les tâches
+planifiées après 60 jours sans activité dans le dépôt : la réactiver alors dans l'onglet Actions.
