@@ -1,0 +1,85 @@
+# Tests automatiques de l'outil Visas, à chaque envoi sur GitHub.
+#   1. Logique et page : app.js + hubert.js dans Chromium, base simulée, données fictives.
+#   2. Schéma SQL : supabase/schema.sql rejoué sur un PostgreSQL 17 vierge + vérifications.
+#   3. Vraie base : la page du commit, connectée à la base « ab-ing-outils », dans le projet
+#      « essai » (données fictives, jamais « fgh »). Nécessite les secrets VISAS_TEST_MAIL_A et
+#      VISAS_TEST_MDP_A (et facultativement _B) ; sautée sinon, et sur les pull requests.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    name: Logique et page (base simulée)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+
+  sql:
+    name: Schéma SQL (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: essai
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: essai
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/sql/lance.sh
+
+  reel:
+    name: Vraie base Supabase (projet essai)
+    needs: [page, sql]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: visas-base-reelle      # un seul passage à la fois sur la vraie base
+      cancel-in-progress: false
+    env:
+      VISAS_TEST_MAIL_A: ${{ secrets.VISAS_TEST_MAIL_A }}
+      VISAS_TEST_MDP_A: ${{ secrets.VISAS_TEST_MDP_A }}
+      VISAS_TEST_MAIL_B: ${{ secrets.VISAS_TEST_MAIL_B }}
+      VISAS_TEST_MDP_B: ${{ secrets.VISAS_TEST_MDP_B }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Test sur la vraie base
+        run: |
+          if [ -z "$VISAS_TEST_MAIL_A" ] || [ -z "$VISAS_TEST_MDP_A" ]; then
+            echo "::warning::Secrets VISAS_TEST_MAIL_A / VISAS_TEST_MDP_A absents : test sur la vraie base sauté (voir README, section Tests)"
+            exit 0
+          fi
+          npm run test:reel

@@ -1,0 +1,50 @@
+# Applique supabase/schema.sql à la base « ab-ing-outils » (même effet que le coller dans
+# le SQL Editor). Lancement manuel seulement : Actions > Appliquer le schéma > Run workflow,
+# taper APPLIQUER. Le script se rejoue sans risque (if not exists, on conflict do nothing).
+#
+# Secret nécessaire : SUPABASE_DB_URL = chaîne de connexion « Session pooler » du projet
+# (Supabase > Connect > Session pooler, avec le mot de passe de la base). La connexion
+# directe (db.<ref>.supabase.co) ne marche pas depuis GitHub : elle est en IPv6 seulement.
+name: Appliquer le schéma Supabase
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Taper APPLIQUER pour modifier la vraie base'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visas-base-reelle
+  cancel-in-progress: false
+
+jobs:
+  appliquer:
+    if: inputs.confirmation == 'APPLIQUER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: supabase/schema.sql
+          sparse-checkout-cone-mode: false
+      - name: Appliquer supabase/schema.sql
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "::error::Secret SUPABASE_DB_URL absent"; exit 1; fi
+          if ! psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/schema.sql > sortie.log 2>&1; then
+            cat sortie.log; echo "::error::schema.sql refusé par la base (voir ci-dessus)"; exit 1
+          fi
+          grep -v -e NOTICE -e 'already exists' -e 'skipping' sortie.log || true
+          echo "schema.sql appliqué"
+      - name: Vérifier
+        run: |
+          psql "$SUPABASE_DB_URL" -X -A -t -v ON_ERROR_STOP=1 <<'SQL'
+          select 'fonction visas_suivi_maj : ' || case when to_regprocedure('public.visas_suivi_maj(text,jsonb)') is null then 'ABSENTE' else 'ok' end;
+          select 'projets : ' || string_agg(id, ', ' order by id) from public.visas_projets;
+          SQL
+          psql "$SUPABASE_DB_URL" -X -A -t -c "select to_regprocedure('public.visas_suivi_maj(text,jsonb)') is not null" | grep -q t

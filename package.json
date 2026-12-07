@@ -1,0 +1,15 @@
+{
+  "name": "visas-tests",
+  "private": true,
+  "description": "Tests automatiques de l'outil Visas (la page n'utilise pas ces dépendances)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/logique.test.mjs tests/maquette.test.mjs",
+    "test:sql": "bash tests/sql/lance.sh",
+    "test:reel": "node --test --test-concurrency=1 tests/reel.test.mjs"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "2.58.0",
+    "playwright": "1.63.0"
+  }
+}
